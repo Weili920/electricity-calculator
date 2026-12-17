@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>Electricity Calculator</title>
+<style>
+  :root {
+    --bg: #0e1014;           /* = main.cpp kBg */
+    --card: #1b1e25;
+    --card2: #22262e;
+    --line: #2a2e36;
+    --ink: #e8ebf0;
+    --muted: #8a909b;
+    --good: #7fd4a4;
+    --accent: #e0a436;
+    --accent-ink: #f3cf85;
+    --warn: #e3a548;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); cursor: default;
+         -webkit-user-select: none; user-select: none;
+         font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif; }
+  body.loading { visibility: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+  select, input[type=text] { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: #15181d; }
+  input[type=text] { -webkit-user-select: text; user-select: text; text-align: right; font-variant-numeric: tabular-nums; }
+  select { cursor: pointer; }
+  select option { background: var(--card); }
+  .btn { padding: 4px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card2); cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: #3a404b; background: #282c35; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.x { width: 26px; padding: 0; line-height: 24px; color: var(--muted); }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 18px 10px; }
+  header h1 { margin: 0 auto 0 0; font-size: 16px; font-weight: 650; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(300px, 32vw, 360px) minmax(0, 1fr); gap: 14px; padding: 0 18px 16px; }
+
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .form { flex: 1; min-height: 0; overflow: auto; padding: 6px 16px 12px; }
+  h2 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .field { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
+  .ctl { display: flex; align-items: center; gap: 6px; flex: none; }
+  .ctl input { width: 84px; }
+  .ctl .unit { min-width: 30px; color: var(--muted); font-size: 13px; }
+  .hint { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+  .foot { padding: 6px 16px 8px; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); }
+  .foot div + div { margin-top: 2px; }
+
+  #out { min-height: 0; overflow: auto; padding-right: 4px; }
+  .outhead { display: flex; align-items: center; gap: 10px 28px; flex-wrap: wrap; margin-bottom: 10px; }
+  .outhead .btn { margin-left: auto; }
+  .big { font-size: 13px; color: var(--muted); }
+  .big b { display: block; color: var(--ink); font-size: 28px; line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .big b.good { color: var(--good); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; align-content: start; }
+  .card { padding: 10px 14px 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+  .card.wide { grid-column: 1 / -1; }
+  .card h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: right; font-weight: 600; font-size: 12px; color: var(--muted); padding: 2px 0 4px 10px; }
+  th:first-child { text-align: left; padding-left: 0; }
+  td { padding: 3px 0 3px 10px; vertical-align: baseline; text-align: right; white-space: nowrap; }
+  td:first-child { text-align: left; padding-left: 0; white-space: normal; }
+  td .sub { display: block; font-size: 12px; color: var(--muted); }
+  tr.total td { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 650; }
+  tr.best td { color: var(--good); font-weight: 650; }
+  .note { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+  .apps td { padding-top: 2px; padding-bottom: 2px; }
+  .apps input { width: 64px; padding: 2px 6px; }
+  .apps select { padding: 2px 6px; max-width: 150px; }
+  .addrow { margin-top: 8px; }
+
+  #toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100% - 24px); padding: 7px 14px;
+           border-radius: 9px; background: #23272f; border: 1px solid #3a404b; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+  #toast.bad { background: #3a1f22; border-color: rgba(240,104,106,.5); }
+</style>
+</head>
+<body class="loading">
+<header>
+  <h1 data-t="appName"></h1>
+  <select id="lang" aria-label="Language">
+    <option value="auto" data-t="langAuto"></option>
+    <option value="en">English</option>
+    <option value="zh-TW">繁體中文</option>
+  </select>
+</header>
+<main>
+  <aside>
+    <div class="form">
+      <h2 data-t="secUse"></h2>
+      <div class="field"><label for="i-summer" data-t="summer"></label>
+        <span class="ctl"><input type="text" id="i-summer" data-k="summer" inputmode="numeric"><span class="unit" data-t="kwhMonth"></span></span></div>
+      <div class="field"><label for="i-nonSummer" data-t="nonSummer"></label>
+        <span class="ctl"><input type="text" id="i-nonSummer" data-k="nonSummer" inputmode="numeric"><span class="unit" data-t="kwhMonth"></span></span></div>
+      <p class="hint" data-t="useHint"></p>
+      <div class="field"><label for="i-months" data-t="billing"></label>
+        <span class="ctl"><select id="i-months" data-k="months"><option value="2" data-t="every2"></option><option value="1" data-t="every1"></option></select></span></div>
+
+      <h2 data-t="secHabit"></h2>
+      <div class="field"><label for="i-profile" data-t="profile"></label>
+        <span class="ctl"><select id="i-profile" data-k="profile"><option value="0" data-t="pOut"></option><option value="1" data-t="pHome"></option><option value="2" data-t="pNight"></option></select></span></div>
+      <div class="field"><label for="i-weekend" data-t="weekend"></label>
+        <span class="ctl"><input type="text" id="i-weekend" data-k="weekend" inputmode="numeric"><span class="unit">%</span></span></div>
+      <p class="hint" id="habitHint"></p>
+    </div>
+    <div class="foot" id="foot"></div>
+  </aside>
+  <section id="out">
+    <div class="outhead">
+      <div class="big"><span data-t="yearTiered"></span><b id="sumTiered"></b></div>
+      <div class="big"><span id="bestLabel"></span><b id="sumBest" class="good"></b></div>
+      <button class="btn" id="copy" data-t="copy"></button>
+    </div>
+    <div class="cards" id="cards"></div>
+  </section>
+</main>
+<div id="toast" hidden></div>
+<script>
+'use strict';
+// ---------- core (pure: no DOM) ----------
+// tests/core.test.js runs this part (from the line above to the "page" line): keep it free of the
+// DOM and of chrome.webview. Don't change the two marker lines.
+const WORDS = {
+  en: {
+    appName: 'Electricity Calculator', langAuto: 'Same as Windows',
+    secUse: 'My electricity use', summer: 'Summer (June–September)', nonSummer: 'Other months', kwhMonth: 'kWh/mo',
+    useHint: 'The kWh on your bill; a two-month bill’s divided by 2.', billing: 'Bills', every2: 'Every two months', every1: 'Every month',
+    secHabit: 'When you use it (for time-of-use rates)', profile: 'On weekdays', pOut: 'Out in the daytime', pHome: 'Home in the daytime', pNight: 'Mostly at night',
+    weekend: 'Used on weekends and holidays', habitHint: 'Peak-hour share — two-period: {1} in summer, {2} otherwise; three-period: {3} peak and {4} half-peak in summer.',
+    yearTiered: 'Standard rate a year', bestIs: 'Cheapest: {1}', bestSave: 'Cheapest: {1}, {2} less a year', copy: 'Copy', copied: 'Copied', copyFail: "Couldn't copy",
+    money: 'NT${1}', price: 'NT${1}',
+    plTiered: 'Standard (tiered)', plTou2: 'Time-of-use, two-period', plTou3: 'Time-of-use, three-period',
+    hTiered: 'Standard rate for homes', billSummer: 'A summer bill', billOther: 'Another month’s bill', billSub: '{1} kWh', yearTotal: 'A year', avgPrice: 'Average a kWh',
+    hTiers: 'How a summer bill adds up', tierRow: '{1}–{2} kWh', tierTop: 'Over {1} kWh', tierSub: '{1} kWh × {2}',
+    tiersNote: 'Each tier’s price applies only to the kWh inside it. A two-month bill doubles every tier.',
+    hCompare: 'Standard or time-of-use?', thPlan: 'Plan', thSummer: 'Summer bill', thOther: 'Other bill', thYear: 'A year',
+    compareNote: 'Time-of-use: {1} a month basic charge, and {2} more a kWh above {3} kWh a month. Weekdays are Monday to Friday; weekends and holidays are off-peak all day.',
+    compareNote2: 'Switching to time-of-use needs an application to Taipower and may need a new meter; check Taipower’s terms before you apply.',
+    hHours: 'Time-of-use hours and prices', hoursRow: '{1}: {2}', thPeriod: 'Period', thSummerP: 'Summer', thOtherP: 'Other months',
+    peak: 'Peak', semi: 'Half-peak', off: 'Off-peak', noPeriod: '—', offAll: 'other hours, weekends', hoursSub: '{1}',
+    hApps: 'What appliances use', thApp: 'Appliance', thW: 'W', thH: 'h/day', thD: 'days/mo', thKwh: 'kWh/mo', thCostS: 'Summer', thCostO: 'Other',
+    addApp: 'Add an appliance', removeApp: 'Remove', appsTotal: 'Total', appsEmpty: 'Add appliances to see what each one costs a month.',
+    appsNote: 'Cost: what the appliance adds to a month’s bill on the standard rate, at the kWh you entered. Watts are the typical draw; check the label.',
+    a_ac: 'Air conditioner', a_fridge: 'Fridge', a_washer: 'Washing machine', a_dryer: 'Clothes dryer', a_heater: 'Water heater',
+    a_tv: 'TV', a_pc: 'Desktop computer', a_light: 'Lights (LED)', a_fan: 'Fan', a_dehumid: 'Dehumidifier', a_induction: 'Induction cooker',
+    a_kettle: 'Hot water dispenser', a_ev: 'Electric scooter charging', a_custom: 'Other',
+    foot: 'v{1} · Taipower rates from {2} (data {3}), {4}', stLatest: 'up to date', stUpdated: 'just updated', stOffline: "couldn't check for updates",
+    stChecking: 'checking for updates…', stNewer: 'a newer version of the app is needed for the latest rates',
+    disclaimer: 'An estimate for a home on low voltage; your bill may differ.',
+    sumTitle: 'Electricity estimate (rates from {1})', sumLine: '{1}: {2}', sumUse: 'Use: {1} kWh a month in summer, {2} in other months', sumApp: '{1}: {2} kWh a month, {3} in summer, {4} otherwise',
+  },
+  'zh-TW': {
+    appName: '電費試算', langAuto: '跟隨 Windows',
+    secUse: '我的用電', summer: '夏月（6～9 月）', nonSummer: '非夏月', kwhMonth: '度／月',
+    useHint: '看電費單上的計費度數；兩個月一期的除以 2。', billing: '帳單', every2: '每兩個月一期', every1: '每月一期',
+    secHabit: '用電時段（算時間電價用）', profile: '平日', pOut: '白天不在家', pHome: '白天有人在家', pNight: '多在夜間用電',
+    weekend: '週末和假日用電', habitHint: '尖峰時段用電比例：二段式夏月 {1}、非夏月 {2}；三段式夏月尖峰 {3}、半尖峰 {4}。',
+    yearTiered: '累進電價一年', bestIs: '最省：{1}', bestSave: '最省：{1}，一年少 {2}', copy: '複製', copied: '已複製', copyFail: '無法複製',
+    money: '{1} 元', price: '{1} 元',
+    plTiered: '累進電價', plTou2: '時間電價（二段式）', plTou3: '時間電價（三段式）',
+    hTiered: '累進電價（一般住家）', billSummer: '夏月一期', billOther: '非夏月一期', billSub: '{1} 度', yearTotal: '全年', avgPrice: '平均每度',
+    hTiers: '夏月一期怎麼算', tierRow: '{1}～{2} 度', tierTop: '{1} 度以上', tierSub: '{1} 度 × {2}',
+    tiersNote: '每一段的單價只算落在那一段的度數。兩個月一期時，每段度數加倍。',
+    hCompare: '累進還是時間電價？', thPlan: '方案', thSummer: '夏月一期', thOther: '非夏月一期', thYear: '全年',
+    compareNote: '時間電價每月基本電費 {1}，每月超過 {3} 度的部分每度加 {2}。平日指週一到週五；週末和國定假日全天離峰。',
+    compareNote2: '改用時間電價要向台電申請，可能需要換電表；申請前請看台電的規定。',
+    hHours: '時間電價的時段和單價', hoursRow: '{1}：{2}', thPeriod: '時段', thSummerP: '夏月', thOtherP: '非夏月',
+    peak: '尖峰', semi: '半尖峰', off: '離峰', noPeriod: '—', offAll: '其餘時間、週末', hoursSub: '{1}',
+    hApps: '家電耗電', thApp: '家電', thW: '瓦', thH: '時／日', thD: '天／月', thKwh: '度／月', thCostS: '夏月', thCostO: '非夏月',
+    addApp: '新增家電', removeApp: '移除', appsTotal: '合計', appsEmpty: '新增家電就會算出每台一個月的電費。',
+    appsNote: '電費：用了這台家電，一個月的累進電費會多多少，依你填的度數計算。瓦數是常見的平均耗電，實際請看標示。',
+    a_ac: '冷氣', a_fridge: '冰箱', a_washer: '洗衣機', a_dryer: '烘衣機', a_heater: '電熱水器',
+    a_tv: '電視', a_pc: '桌上型電腦', a_light: '照明（LED）', a_fan: '電風扇', a_dehumid: '除濕機', a_induction: '電磁爐',
+    a_kettle: '熱水瓶', a_ev: '電動機車充電', a_custom: '其他',
+    foot: 'v{1}・台電 {2} 起的電價（資料 {3}），{4}', stLatest: '已是最新', stUpdated: '剛更新', stOffline: '無法檢查更新',
+    stChecking: '正在檢查更新…', stNewer: '最新的電價需要新版程式',
+    disclaimer: '以低壓供電的住家試算，實際以電費單為準。',
+    sumTitle: '電費試算（{1} 起的電價）', sumLine: '{1}：{2}', sumUse: '用電：夏月每月 {1} 度，非夏月每月 {2} 度', sumApp: '{1}：每月 {2} 度，夏月 {3}、非夏月 {4}',
+  },
+};
+let lang = 'en';
+function setLanguage(l) { lang = Object.prototype.hasOwnProperty.call(WORDS, l) ? l : 'en'; }
+function tr(key, ...args) {
+  const s = WORDS[lang][key] !== undefined ? WORDS[lang][key] : WORDS.en[key];
+  if (s === undefined) return key;
+  return s.replace(/\{(\d)\}/g, (m, i) => (args[i - 1] === undefined ? m : String(args[i - 1])));
+}
+function num(n, digits = 0) { return n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits }); }
+function money(n) { return tr('money', num(Math.round(n))); }
+function price(p) { return tr('price', num(p, 2)); }
+function pctText(x) { return Math.round(x * 100) + '%'; }
+
+// The rates: rules.json in the repo (copied into BUILTIN_RULES by tools/sync-rules.mjs). The app
+// takes the newest of BUILTIN_RULES, the copy it saved last time, and the one it fetches from
+// RULES_URL. Rules whose schema is above RULES_SCHEMA need a newer app and are never used.
+const RULES_SCHEMA = 1;
+const RULES_URL = 'https://raw.githubusercontent.com/Weili920/electricity-calculator/main/rules.json';
+// node tools/sync-rules.mjs --write rewrites the next line from rules.json.
+const BUILTIN_RULES = {"schema":1,"updated":"2026-12-17","source":"https://www.taipower.com.tw/2289/2290/46940/simpleList","tariffs":[{"from":"2025-10-01","summerMonths":[6,7,8,9],"tiered":[[120,1.78,1.78],[330,2.55,2.26],[500,3.8,3.13],[700,5.14,4.24],[1000,6.44,5.27],[null,8.86,7.03]],"tou2":{"base":75,"over":[2000,1.04],"price":{"peak":[5.16,4.93],"off":[2.06,1.99]},"hours":{"summer":{"peak":[[9,24]]},"nonSummer":{"peak":[[6,11],[14,24]]}}},"tou3":{"base":75,"over":[2000,1.04],"price":{"peak":[7.13,0],"semi":[4.69,4.48],"off":[2.06,1.99]},"hours":{"summer":{"peak":[[16,22]],"semi":[[9,16],[22,24]]},"nonSummer":{"semi":[[6,11],[14,24]]}}}}]};
+
+const isNum = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const isPair = p => Array.isArray(p) && p.length === 2 && isNum(p[0]) && isNum(p[1]);
+function checkTou(t) {
+  if (!t || typeof t !== 'object' || !isNum(t.base) || !isPair(t.over) || !t.price || typeof t.price !== 'object' || !t.hours) return false;
+  const keys = Object.keys(t.price);
+  if (!keys.includes('off') || keys.some(k => !['peak', 'semi', 'off'].includes(k) || !isPair(t.price[k]))) return false;
+  for (const season of ['summer', 'nonSummer']) {
+    const h = t.hours[season];
+    if (!h || typeof h !== 'object') return false;
+    for (const [k, ranges] of Object.entries(h)) {
+      if (k === 'off' || !keys.includes(k) || !Array.isArray(ranges)) return false;
+      if (ranges.some(r => !isPair(r) || !Number.isInteger(r[0]) || !Number.isInteger(r[1]) || r[0] >= r[1] || r[1] > 24)) return false;
+    }
+  }
+  return true;
+}
+function checkTariff(t) {
+  if (!t || typeof t !== 'object' || typeof t.from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.from)) return false;
+  if (!Array.isArray(t.summerMonths) || t.summerMonths.some(m => !Number.isInteger(m) || m < 1 || m > 12)) return false;
+  const tiers = t.tiered;
+  if (!Array.isArray(tiers) || !tiers.length) return false;
+  for (let i = 0; i < tiers.length; i++) {
+    const x = tiers[i], last = i === tiers.length - 1;
+    if (!Array.isArray(x) || x.length !== 3 || !isNum(x[1]) || !isNum(x[2])) return false;
+    if (last ? x[0] !== null : !(isNum(x[0]) && x[0] > 0 && (i === 0 || x[0] > tiers[i - 1][0]))) return false;
+  }
+  return checkTou(t.tou2) && checkTou(t.tou3);
+}
+function checkRules(r) {
+  if (!r || typeof r !== 'object' || !Number.isInteger(r.schema) || r.schema < 1) return false;
+  if (typeof r.updated !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.updated)) return false;
+  return Array.isArray(r.tariffs) && r.tariffs.length > 0 && r.tariffs.every(checkTariff);
+}
+function usableRules(r) { return checkRules(r) && r.schema <= RULES_SCHEMA; }
+// Whether `a` should replace `b`: updated later, or on the same day with more tariffs.
+function newerRules(a, b) { return a.updated > b.updated || (a.updated === b.updated && a.tariffs.length > b.tariffs.length); }
+function pickRules(cands) {
+  let best = null;
+  for (const r of cands) if (usableRules(r) && (!best || newerRules(r, best))) best = r;
+  return best;
+}
+// The tariff in force on `date` (YYYY-MM-DD): the latest that started by then, else the earliest.
+function tariffAt(r, date) {
+  const ts = r.tariffs.slice().sort((a, b) => (a.from < b.from ? -1 : 1));
+  let t = ts[0];
+  for (const x of ts) if (x.from <= date) t = x;
+  return t;
+}
+
+// The inputs, kept as numbers in this order (settings.txt: inputs=...).
+const INPUTS = [['summer', 400, 0, 99999], ['nonSummer', 300, 0, 99999], ['months', 2, 1, 2], ['profile', 0, 0, 2], ['weekend', 29, 0, 100]];
+function parseAmount(s) {
+  const t = String(s).replace(/[,\s]|度|kwh|%/gi, '');
+  return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+function clampInput(k, v) {
+  const d = INPUTS.find(x => x[0] === k);
+  if (!d || !Number.isFinite(v)) return d ? d[1] : 0;
+  return Math.min(d[3], Math.max(d[2], Math.round(v)));
+}
+function parseInputs(s) {
+  const parts = String(s || '').split(','), o = {};
+  INPUTS.forEach(([k, def], i) => {
+    const v = parts[i] !== undefined && parts[i] !== '' ? parseAmount(parts[i]) : NaN;
+    o[k] = Number.isNaN(v) ? def : clampInput(k, v);
+  });
+  return o;
+}
+function inputsString(o) { return INPUTS.map(([k]) => String(clampInput(k, o[k]))).join(','); }
+
+// The standard (tiered) rate for one month: each tier's price on the kWh inside it.
+function tieredMonth(t, kwh, summer) {
+  const rows = [];
+  let lo = 0, total = 0;
+  for (const [cap, ps, pn] of t.tiered) {
+    const hi = cap === null ? Infinity : cap, p = summer ? ps : pn;
+    if (kwh > lo) {
+      const k = Math.min(kwh, hi) - lo;
+      rows.push({ from: lo + 1, to: cap, kwh: k, price: p, amount: k * p });
+      total += k * p;
+    }
+    lo = hi;
+  }
+  return { total, rows };
+}
+
+// Weekday use by hour (relative weights) for each habit: out in the daytime, home, mostly at night.
+const PROFILES = [
+  [1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1, 1, 1, .4, .4, .4, .4, .4, .4, .4, .4, .4, 1.6, 1.6, 1.6, 1.6, 1.6, 1.6],
+  [1, 1, 1, 1, 1, 1, 1, 1, 1, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.2, 1.4, 1.4, 1.4, 1.4, 1.4, 1.4],
+  [2.5, 2.5, 2.5, 2.5, 2.5, 2.5, .8, .8, .8, .5, .5, .5, .5, .5, .5, .5, .5, .5, 1, 1, 1, 1, 1, 1],
+];
+// The share of a month's kWh in each period of a time-of-use plan: weekday hours by the profile,
+// weekends and holidays all off-peak.
+function periodShares(tou, summer, profile, weekendShare) {
+  const w = PROFILES[profile] || PROFILES[0], sum = w.reduce((a, b) => a + b, 0);
+  const hours = tou.hours[summer ? 'summer' : 'nonSummer'], out = { peak: 0, semi: 0, off: 0 };
+  let used = 0;
+  for (const [k, ranges] of Object.entries(hours)) {
+    for (const [a, b] of ranges) for (let h = a; h < b; h++) { out[k] += w[h] / sum; used += w[h] / sum; }
+  }
+  const wd = 1 - weekendShare;
+  out.peak *= wd;
+  out.semi *= wd;
+  out.off = wd * (1 - used) + weekendShare;
+  return out;
+}
+function touMonth(tou, kwh, summer, shares) {
+  const i = summer ? 0 : 1;
+  let energy = 0;
+  for (const k of ['peak', 'semi', 'off']) if (tou.price[k]) energy += kwh * shares[k] * tou.price[k][i];
+  return tou.base + energy + Math.max(0, kwh - tou.over[0]) * tou.over[1];
+}
+
+// Every plan's cost: a month in summer and otherwise, a bill (1 or 2 months) and a year.
+function plans(t, I) {
+  const sMonths = t.summerMonths.length, w = I.weekend / 100;
+  const out = [];
+  const add = (id, s, o) => out.push({ id, summer: s, other: o, billSummer: Math.round(s * I.months), billOther: Math.round(o * I.months),
+    year: Math.round(s * sMonths + o * (12 - sMonths)) });
+  add('tiered', tieredMonth(t, I.summer, true).total, tieredMonth(t, I.nonSummer, false).total);
+  for (const id of ['tou2', 'tou3']) {
+    const tou = t[id];
+    add(id, touMonth(tou, I.summer, true, periodShares(tou, true, I.profile, w)), touMonth(tou, I.nonSummer, false, periodShares(tou, false, I.profile, w)));
+  }
+  return out;
+}
+function cheapest(ps) { return ps.reduce((a, b) => (b.year < a.year ? b : a)); }
+
+// Appliances: type, watts, hours a day, days a month. Saved as "type:watts:hours:days;...".
+const APPLIANCES = [
+  ['ac', 1000, 8], ['fridge', 60, 24], ['washer', 400, 1], ['dryer', 1200, 1], ['heater', 2500, 2], ['tv', 120, 4], ['pc', 250, 5],
+  ['light', 60, 6], ['fan', 40, 8], ['dehumid', 300, 8], ['induction', 1500, 1], ['kettle', 60, 24], ['ev', 600, 3], ['custom', 100, 1],
+];
+const MAX_APPS = 30;
+function parseApps(s) {
+  const out = [];
+  for (const part of String(s || '').split(';')) {
+    const m = /^([a-z]+):(\d+(?:\.\d+)?):(\d+(?:\.\d+)?):(\d+)$/.exec(part);
+    if (!m || !APPLIANCES.some(a => a[0] === m[1]) || out.length >= MAX_APPS) continue;
+    out.push({ type: m[1], watts: Math.min(+m[2], 99999), hours: Math.min(+m[3], 24), days: Math.min(+m[4], 31) });
+  }
+  return out;
+}
+function appsString(list) { return list.map(a => `${a.type}:${a.watts}:${a.hours}:${a.days}`).join(';'); }
+function appKwh(a) { return a.watts * a.hours * a.days / 1000; }
+// What an appliance adds to a month's standard-rate bill at `kwh` a month.
+function appCost(t, kwh, summer, appK) {
+  return tieredMonth(t, kwh, summer).total - tieredMonth(t, Math.max(0, kwh - appK), summer).total;
+}
+
+function planName(id) { return tr({ tiered: 'plTiered', tou2: 'plTou2', tou3: 'plTou3' }[id]); }
+function hoursText(ranges) { return ranges.map(([a, b]) => String(a).padStart(2, '0') + ':00–' + String(b).padStart(2, '0') + ':00').join(', '); }
+function summaryText(t, I, ps, list) {
+  const lines = [tr('sumTitle', t.from), tr('sumUse', num(I.summer), num(I.nonSummer)), ''];
+  for (const p of ps) {
+    lines.push(planName(p.id));
+    lines.push(tr('sumLine', tr('billSummer'), money(p.billSummer)), tr('sumLine', tr('billOther'), money(p.billOther)), tr('sumLine', tr('yearTotal'), money(p.year)), '');
+  }
+  const best = cheapest(ps), tiered = ps[0];
+  lines.push(best.id === 'tiered' ? tr('bestIs', planName(best.id)) : tr('bestSave', planName(best.id), money(tiered.year - best.year)));
+  if (list.length) {
+    lines.push('', tr('hApps'));
+    for (const a of list) lines.push(tr('sumApp', tr('a_' + a.type), num(appKwh(a), 1), money(appCost(t, I.summer, true, appKwh(a))), money(appCost(t, I.nonSummer, false, appKwh(a)))));
+  }
+  return lines.join('\n');
+}
+
+// ---------- page ----------
+const $ = id => document.getElementById(id);
+const host = window.chrome && window.chrome.webview;
+let B = null;
+let S = { lang: 'auto', inputs: '', apps: '' };
+let RULES = BUILTIN_RULES, rulesStatus = 'checking', I = parseInputs(''), APPS = [], toastTimer = 0, saveTimer = 0;
+
+function send(m) {
+  if (host) host.postMessage(m);
+  else if (m === 'ready') setTimeout(() => receive({ t: 'boot', ui: /^zh/i.test(navigator.language) ? 'zh-TW' : 'en', version: '0.0.0', settings: S, rules: '', test: false }), 0);
+}
+function toast(text, bad) {
+  const t = $('toast');
+  t.textContent = text;
+  t.classList.toggle('bad', !!bad);
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2000);
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function today() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function tariff() { return tariffAt(RULES, today()); }
+
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { send('set:inputs=' + inputsString(I)); send('set:apps=' + appsString(APPS)); }, 400);
+}
+function fillInputs() {
+  document.querySelectorAll('[data-k]').forEach(e => { e.value = e.tagName === 'SELECT' ? String(I[e.dataset.k]) : num(I[e.dataset.k]); });
+}
+function table(head, rows) {
+  const t = el('table');
+  if (head) { const r = el('tr'); for (const h of head) r.append(el('th', '', h)); t.append(r); }
+  for (const row of rows) {
+    const r = el('tr', row.cls || '');
+    row.cells.forEach((c, i) => {
+      const td = el('td', '', typeof c === 'string' ? c : c[0]);
+      if (typeof c !== 'string' && c[1]) td.append(el('span', 'sub', c[1]));
+      if (i === 0 && row.sub) td.append(el('span', 'sub', row.sub));
+      r.append(td);
+    });
+    t.append(r);
+  }
+  return t;
+}
+function card(title, body, notes, wide) {
+  const c = el('div', 'card' + (wide ? ' wide' : ''));
+  c.append(el('h3', '', title), ...body);
+  for (const n of notes || []) c.append(el('p', 'note', n));
+  return c;
+}
+
+function appsCard(t) {
+  const head = [tr('thApp'), tr('thW'), tr('thH'), tr('thD'), tr('thKwh'), tr('thCostS'), tr('thCostO'), ''];
+  const tb = el('table', 'apps'), hr = el('tr');
+  for (const h of head) hr.append(el('th', '', h));
+  tb.append(hr);
+  let total = 0;
+  APPS.forEach((a, i) => {
+    const r = el('tr'), k = appKwh(a);
+    total += k;
+    const sel = el('select');
+    for (const [type] of APPLIANCES) sel.append(new Option(tr('a_' + type), type));
+    sel.value = a.type;
+    sel.onchange = () => { const d = APPLIANCES.find(x => x[0] === sel.value); APPS[i] = { type: d[0], watts: d[1], hours: d[2], days: a.days }; save(); renderCards(); };
+    const field = (key, max) => {
+      const inp = el('input');
+      inp.type = 'text';
+      inp.inputMode = 'decimal';
+      inp.value = String(a[key]);
+      inp.dataset.app = i + ':' + key;
+      inp.onchange = () => { const v = parseAmount(inp.value); if (!Number.isNaN(v)) { a[key] = Math.min(max, key === 'days' ? Math.round(v) : Math.round(v * 10) / 10); save(); } renderCards(); };
+      return inp;
+    };
+    const x = el('button', 'btn x', '×');
+    x.title = tr('removeApp');
+    x.setAttribute('aria-label', tr('removeApp'));
+    x.onclick = () => { APPS.splice(i, 1); save(); renderCards(); };
+    const cells = [sel, field('watts', 99999), field('hours', 24), field('days', 31), el('span', '', num(k, 1)),
+      el('span', '', money(appCost(t, I.summer, true, k))), el('span', '', money(appCost(t, I.nonSummer, false, k))), x];
+    for (const c of cells) { const td = el('td'); td.append(c); r.append(td); }
+    tb.append(r);
+  });
+  const body = [];
+  if (APPS.length) {
+    const tr_ = el('tr', 'total');
+    tr_.append(el('td', '', tr('appsTotal')), el('td'), el('td'), el('td'), el('td', '', num(total, 1)), el('td'), el('td'), el('td'));
+    tb.append(tr_);
+    body.push(tb);
+  } else body.push(el('p', 'note', tr('appsEmpty')));
+  const add = el('button', 'btn addrow', tr('addApp'));
+  add.id = 'addApp';
+  add.disabled = APPS.length >= MAX_APPS;
+  add.onclick = () => { const d = APPLIANCES[0]; APPS.push({ type: d[0], watts: d[1], hours: d[2], days: 30 }); save(); renderCards(); };
+  body.push(add);
+  return card(tr('hApps'), body, [tr('appsNote')], true);
+}
+
+function renderCards() {
+  const t = tariff(), ps = plans(t, I), tiered = ps[0], best = cheapest(ps);
+  $('sumTiered').textContent = money(tiered.year);
+  $('bestLabel').textContent = best.id === 'tiered' ? tr('bestIs', planName(best.id)) : tr('bestSave', planName(best.id), money(tiered.year - best.year));
+  $('sumBest').textContent = money(best.year);
+  const m = I.months, sk = I.summer * m, ok = I.nonSummer * m, yk = I.summer * t.summerMonths.length + I.nonSummer * (12 - t.summerMonths.length);
+  const c1 = card(tr('hTiered'), [table(null, [
+    { cells: [[tr('billSummer'), tr('billSub', num(sk))], money(tiered.billSummer)] },
+    { cells: [[tr('billOther'), tr('billSub', num(ok))], money(tiered.billOther)] },
+    { cls: 'total', cells: [[tr('yearTotal'), tr('billSub', num(yk))], money(tiered.year)] },
+    { cells: [tr('avgPrice'), yk ? price(tiered.year / yk) : '—'] },
+  ])]);
+  const rows = tieredMonth(t, I.summer, true).rows.map(r => ({ cells: [
+    [r.to === null ? tr('tierTop', num((r.from - 1) * m)) : tr('tierRow', num((r.from - 1) * m + 1), num(r.to * m)), tr('tierSub', num(r.kwh * m), price(r.price))],
+    money(r.amount * m)] }));
+  rows.push({ cls: 'total', cells: [tr('billSummer'), money(tiered.billSummer)] });
+  const c2 = card(tr('hTiers'), [table(null, rows)], [tr('tiersNote')]);
+  const c3 = card(tr('hCompare'), [table([tr('thPlan'), tr('thSummer'), tr('thOther'), tr('thYear')],
+    ps.map(p => ({ cls: p === best ? 'best' : '', cells: [planName(p.id), money(p.billSummer), money(p.billOther), money(p.year)] })))],
+    [tr('compareNote', money(t.tou2.base), price(t.tou2.over[1]), num(t.tou2.over[0])), tr('compareNote2')], true);
+  const hourRows = [];
+  for (const id of ['tou2', 'tou3']) {
+    const tou = t[id];
+    for (const k of ['peak', 'semi', 'off']) {
+      if (!tou.price[k]) continue;
+      const hs = tou.hours.summer[k], ho = tou.hours.nonSummer[k];
+      const cell = (ranges, p, isOff) => (isOff ? [price(p), tr('offAll')] : ranges ? [price(p), hoursText(ranges)] : tr('noPeriod'));
+      hourRows.push({ cells: [planName(id) + ' · ' + tr(k), cell(hs, tou.price[k][0], k === 'off'), cell(ho, tou.price[k][1], k === 'off')] });
+    }
+  }
+  const c4 = card(tr('hHours'), [table([tr('thPeriod'), tr('thSummerP'), tr('thOtherP')], hourRows)], [], true);
+  $('cards').replaceChildren(c1, c2, c3, appsCard(t), c4);
+  const w = I.weekend / 100;
+  const s2 = periodShares(t.tou2, true, I.profile, w), n2 = periodShares(t.tou2, false, I.profile, w), s3 = periodShares(t.tou3, true, I.profile, w);
+  $('habitHint').textContent = tr('habitHint', pctText(s2.peak), pctText(n2.peak), pctText(s3.peak), pctText(s3.semi));
+}
+
+function renderFoot() {
+  const st = { checking: 'stChecking', latest: 'stLatest', updated: 'stUpdated', offline: 'stOffline', newer: 'stNewer' }[rulesStatus];
+  $('foot').replaceChildren(el('div', '', tr('foot', B ? B.version : '', tariff().from, RULES.updated, tr(st))), el('div', '', tr('disclaimer')));
+}
+function applyLanguage() {
+  document.documentElement.lang = lang;
+  document.title = tr('appName');
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = tr(e.dataset.t); });
+  fillInputs();
+}
+function renderAll() { renderCards(); renderFoot(); }
+
+async function refreshRules(url) {
+  rulesStatus = 'checking';
+  renderFoot();
+  try {
+    const r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) throw new Error(String(r.status));
+    const j = await r.json();
+    if (checkRules(j) && j.schema > RULES_SCHEMA) rulesStatus = 'newer';
+    else if (!usableRules(j)) throw new Error('bad rules');
+    else if (newerRules(j, RULES)) {
+      RULES = j;
+      rulesStatus = 'updated';
+      send('rules:' + JSON.stringify(j));
+      renderAll();
+      return;
+    } else rulesStatus = 'latest';
+  } catch (e) {
+    rulesStatus = 'offline';
+  }
+  renderFoot();
+}
+
+function receive(m) {
+  if (m.t === 'boot') {
+    const first = !B;
+    B = m;
+    S = Object.assign({}, S, m.settings);
+    setLanguage(m.ui);
+    $('lang').value = S.lang;
+    if (first) {
+      let saved = null;
+      try { saved = m.rules ? JSON.parse(m.rules) : null; } catch (e) { saved = null; }
+      RULES = pickRules([BUILTIN_RULES, saved]) || BUILTIN_RULES;
+      I = parseInputs(S.inputs);
+      APPS = parseApps(S.apps);
+    }
+    applyLanguage();
+    renderAll();
+    document.body.classList.remove('loading');
+    if (first && (host || m.rulesUrl)) refreshRules(m.rulesUrl || RULES_URL);
+    else if (first) { rulesStatus = 'latest'; renderFoot(); }
+  } else if (m.t === 'toast') {
+    toast(tr(m.key), true);
+  }
+}
+
+document.querySelectorAll('[data-k]').forEach(e => {
+  const k = e.dataset.k;
+  if (e.tagName === 'SELECT') { e.onchange = () => { I[k] = clampInput(k, Number(e.value)); save(); renderCards(); }; return; }
+  e.oninput = () => {
+    const v = e.value.trim() === '' ? 0 : parseAmount(e.value);
+    if (Number.isNaN(v)) return;
+    I[k] = clampInput(k, v);
+    save();
+    renderCards();
+  };
+  e.onblur = () => { e.value = num(I[k]); };
+  e.onfocus = () => { e.value = e.value.replace(/,/g, ''); };
+});
+$('lang').onchange = () => send('lang:' + $('lang').value);
+$('copy').onclick = () => { const t = tariff(); send('copy:' + summaryText(t, I, plans(t, I), APPS)); toast(tr('copied')); };
+document.addEventListener('keydown', e => {
+  if (e.key === 'F5' || (e.ctrlKey && /^[rpfgu]$/i.test(e.key))) e.preventDefault();
+});
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => e.preventDefault());
+if (host) host.addEventListener('message', e => receive(e.data));
+send('ready');
+</script>
+</body>
+</html>
